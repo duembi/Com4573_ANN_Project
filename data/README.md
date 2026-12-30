@@ -1,13 +1,19 @@
 # Data
 
-The Elliptic Data Set is not stored in this repository (~800 MB).
-Download it once (public dataset; no Kaggle account needed):
+The three original CSV files of the Elliptic Data Set are included here, unmodified.
+`elliptic_txs_features.csv` (690 MB) is stored with Git LFS. If it is only a small text file
+after cloning, install [Git LFS](https://git-lfs.com) and run `git lfs pull`.
+
+**License:** (c) Elliptic, [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/):
+attribution required, non-commercial use only, no sharing of modified versions.
+
+Alternatively, download it from Kaggle (no account needed):
 
 ```bash
 python -c "import kagglehub; print(kagglehub.dataset_download('ellipticco/elliptic-data-set'))"
 ```
 
-Copy these three files from the printed folder into this `data/` directory:
+and copy these three files from the printed folder into this `data/` directory:
 
 ```
 data/elliptic_txs_features.csv

@@ -1,6 +1,7 @@
-# --- dataset (~800 MB, download instructions in data/README.md)
+# --- dataset: only the original CSV files are committed, not the derived cache
 data/*
 !data/README.md
+!data/elliptic_txs_*.csv
 
 # --- large / regenerable outputs
 results/predictions/

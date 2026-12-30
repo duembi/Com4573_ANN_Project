@@ -73,7 +73,7 @@ worse is its decision threshold.
 
 ```bash
 pip install -r requirements.txt            # Python 3.13; Keras 3 runs on PyTorch (set automatically)
-# download the data first: see data/README.md
+# data: included in data/ (large file via Git LFS: run `git lfs pull`), see data/README.md
 
 python 01_eda.py                           # label counts, representativeness of labelled data  (~30 s)
 python 02_tune_mlp.py                      # staged search, 165 features, z-score              (~2 h CPU)
