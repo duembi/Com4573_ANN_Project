@@ -1,0 +1,14 @@
+\begin{tabular}{llp{8.5cm}c}
+\toprule
+Search & Model & Selected configuration & Val.\ PR-AUC \\
+\midrule
+165, z-score & MLP-A$^\ast$ & \footnotesize 256, lr=0.003, bs=1024, bce & 0.892 \\
+ & MLP-B$^\ast$ & \footnotesize 256-128, BN, do0.4, lr=0.001, bs=256, focal & 0.906 \\
+\midrule
+93, z-score & MLP-A$^\ast$ & \footnotesize 256, lr=0.001, bs=256, weighted\_bce & 0.916 \\
+ & MLP-B$^\ast$ & \footnotesize 128-64, lr=0.0003, bs=1024, focal & 0.933 \\
+\midrule
+165, quantile & MLP-A$^\ast$ & \footnotesize 256, BN, do0.4, lr=0.003, bs=1024, bce & 0.969 \\
+ & MLP-B$^\ast$ & \footnotesize 256-128-64, BN, do0.3, L2=0.0001, lr=0.001, bs=256, weighted\_bce & 0.966 \\
+\bottomrule
+\end{tabular}

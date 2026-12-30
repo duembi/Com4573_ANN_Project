@@ -1,0 +1,31 @@
+{
+  "MLP-A*": {
+    "batch_size": 1024,
+    "batchnorm": false,
+    "dropout": 0.0,
+    "imbalance": "bce",
+    "l2": 0.0,
+    "lr": 0.003,
+    "units": [
+      256
+    ]
+  },
+  "MLP-B*": {
+    "batch_size": 256,
+    "batchnorm": true,
+    "dropout": 0.4,
+    "imbalance": "focal",
+    "l2": 0.0,
+    "lr": 0.001,
+    "units": [
+      256,
+      128
+    ]
+  },
+  "RF*": {
+    "class_weight": "balanced",
+    "max_features": "sqrt",
+    "min_samples_leaf": 1,
+    "n_estimators": 300
+  }
+}

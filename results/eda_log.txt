@@ -1,0 +1,31 @@
+Transactions: 203,769   features: 165
+
+Labels per split:
+ label time_steps  illicit  licit  unknown  illicit_share_labelled  min_illicit_in_a_step
+split                                                                                   
+train       1-29     2871  23510    94423                0.108828                      5
+val        30-34      591   2922    11948                0.168232                     23
+test       35-49     1083  15587    50834                0.064967                      2
+
+Labelled vs. unknown representativeness:
+                                                   check         value
+                              features with |SMD| > 0.1            86
+                              features with |SMD| > 0.2            54
+                                           median |SMD|        0.1104
+domain classifier ROC-AUC (labelled vs unknown, 3-fold) 0.966 ± 0.001
+
+Top-10 features by |SMD|:
+  feature      smd  abs_smd
+local_53 1.020706 1.020706
+local_55 0.840348 0.840348
+local_54 0.650412 0.650412
+local_52 0.608637 0.608637
+  agg_21 0.495135 0.495135
+local_59 0.471219 0.471219
+local_65 0.471187 0.471187
+local_89 0.470631 0.470631
+local_90 0.448126 0.448126
+local_60 0.437220 0.437220
+
+Tables -> .\results\tables
+Figures -> .\results\figures

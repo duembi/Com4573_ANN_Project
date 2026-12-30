@@ -1,0 +1,5 @@
+check,value
+features with |SMD| > 0.1,86
+features with |SMD| > 0.2,54
+median |SMD|,0.1104
+"domain classifier ROC-AUC (labelled vs unknown, 3-fold)",0.966 ± 0.001

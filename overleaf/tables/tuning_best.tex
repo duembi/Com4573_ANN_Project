@@ -1,0 +1,18 @@
+\begin{tabular}{llp{6.6cm}cr}
+\toprule
+Family & Stage & Best configuration & Val.\ PR-AUC & Params \\
+\midrule
+Shallow & 0 proposal & \footnotesize 64, lr=0.001, bs=256, weighted\_bce & 0.873 $\pm$ 0.016 & 10,689 \\
+Shallow & 1 architecture & \footnotesize 256, lr=0.001, bs=256, weighted\_bce & 0.878 $\pm$ 0.009 & 42,753 \\
+Shallow & 2 regularisation & \footnotesize 256, lr=0.001, bs=256, weighted\_bce & 0.878 $\pm$ 0.009 & 42,753 \\
+Shallow & 3 training & \footnotesize 256, lr=0.003, bs=1024, bce & 0.892 $\pm$ 0.002 & 42,753 \\
+\midrule
+Deep & 0 proposal & \footnotesize 256-128-64, BN, do0.3, L2=0.0001, lr=0.001, bs=256, weighted\_bce & 0.876 $\pm$ 0.010 & 85,057 \\
+Deep & 1 architecture & \footnotesize 256-128, lr=0.001, bs=256, weighted\_bce & 0.877 $\pm$ 0.007 & 75,521 \\
+Deep & 2 regularisation & \footnotesize 256-128, BN, do0.4, lr=0.001, bs=256, weighted\_bce & 0.892 $\pm$ 0.006 & 76,673 \\
+Deep & 3 training & \footnotesize 256-128, BN, do0.4, lr=0.001, bs=256, focal & 0.906 $\pm$ 0.002 & 76,673 \\
+\midrule
+RF & 0 proposal & \footnotesize cw=balanced, mf=sqrt, leaf=1, trees=100 & 0.990 $\pm$ 0.000 & 67,098 \\
+RF & grid & \footnotesize cw=balanced, mf=sqrt, leaf=1, trees=300 & 0.991 $\pm$ 0.000 & 201,404 \\
+\bottomrule
+\end{tabular}

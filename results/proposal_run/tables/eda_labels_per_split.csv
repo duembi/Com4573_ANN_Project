@@ -1,0 +1,4 @@
+split,time_steps,illicit,licit,unknown,illicit_share_labelled,min_illicit_in_a_step
+train,1-29,2871,23510,94423,0.10882832341457867,5
+val,30-34,591,2922,11948,0.1682322801024765,23
+test,35-49,1083,15587,50834,0.06496700659868027,2

@@ -1,0 +1,13 @@
+\begin{tabular}{lrrrrc}
+\toprule
+Model & Parameters & Epochs run & Best epoch & Train time (s) & Val-tuned threshold \\
+\midrule
+MLP-A & 10,689 & 72 & 52 & 68 & 0.79 $\pm$ 0.10 \\
+MLP-B & 85,057 & 56 & 36 & 148 & 0.82 $\pm$ 0.12 \\
+RF & 67,233$^\dagger$ & -- & -- & 2 & 0.33 $\pm$ 0.04 \\
+\midrule
+MLP-A$^\ast$ & 42,753 & 84 & 64 & 35 & 0.36 $\pm$ 0.27 \\
+MLP-B$^\ast$ & 76,673 & 68 & 48 & 145 & 0.48 $\pm$ 0.04 \\
+RF$^\ast$ & 201,746$^\dagger$ & -- & -- & 7 & 0.34 $\pm$ 0.03 \\
+\bottomrule
+\end{tabular}

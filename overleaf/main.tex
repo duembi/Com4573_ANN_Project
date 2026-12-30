@@ -1,0 +1,827 @@
+\documentclass[11pt,a4paper]{article}
+
+% ------------------------------------------------------------------ packages
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{xcolor}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usepackage{cleveref}
+
+\graphicspath{{figures/}}
+\captionsetup{font=small,labelfont=bf}
+\setlength{\tabcolsep}{4pt}
+\newcommand{\figw}{\linewidth}
+
+\input{tables/pre_post_counts.tex}
+
+% ------------------------------------------------------------------ title
+\title{\textbf{Illicit Bitcoin Transaction Detection on the Elliptic Dataset:\\
+Comparing MLP Architectures with a Random Forest under a Temporal Split}}
+\author{%
+  % TODO: fill in your name and student number
+  Student Name Surname \quad (Student No.\ XXXXXXXXX)\\[2pt]
+  COM4573 Artificial Neural Networks --- Ankara University, Computer Engineering\\
+  Fall 2026--2027}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+% ================================================================== abstract
+\begin{abstract}
+We study binary classification of Bitcoin transactions as \emph{illicit} or \emph{licit} on the
+Elliptic dataset, using the 165 anonymised transaction features. Two multilayer perceptrons, a
+shallow MLP-A and a deeper, regularised MLP-B, are compared with a Random Forest (RF) baseline.
+All models use the same temporal split: time steps 1--29 for training, 30--34 for validation and
+35--49 for testing. Both MLPs and the RF are first evaluated in their proposal configurations. They
+are then improved by a staged hyper-parameter search of 208 training runs that uses only the
+validation set. Every final model is trained with five random seeds, and evaluation focuses on the
+illicit class. With standard (z-score) inputs the tuned RF clearly wins: test PR-AUC $0.787$ and
+illicit F1 $0.786$, compared with $0.522$ / $0.561$ for the best MLP. The deeper, regularised MLP
+beats the shallow one. Follow-up experiments then locate the cause of the gap. The
+neighbour-aggregated features drift about three times more than the local features between
+training and test. The MLPs are sensitive to this covariate shift and the RF is not. Replacing
+z-scoring with a quantile transform fitted on the training data, which bounds drifting inputs,
+raises the MLPs to the RF's level: re-tuned MLP-B PR-AUC $0.787 \pm 0.007$, with an F1 of $0.804$
+at a test-optimal (diagnostic) threshold vs.\ $0.813$ for the RF. The remaining F1 gap at the
+validation-chosen threshold ($0.696$ vs.\ $0.786$) comes from a poorly transferring decision
+threshold, not from worse ranking. Re-tuning hyper-parameters on z-scored inputs did not help, so
+the fix is the input representation, not the hyper-parameters. Per time step, every model fails
+after time step 43 (PR-AUC $\le 0.054$). This is measured here, not assumed. We also find that labelled transactions differ clearly from
+the $77\%$ that are unlabelled (domain-classifier ROC-AUC $0.966$), which limits how far the
+results generalise.
+\end{abstract}
+
+% ================================================================== 1 intro
+\section{Introduction}
+\label{sec:intro}
+
+Bitcoin's public ledger makes every transaction visible, but not who is behind it. Ransomware,
+darknet markets, scams and Ponzi schemes therefore use it to move funds. Anti-money-laundering
+(AML) teams have to flag suspicious transactions among very many legitimate ones. Two properties
+make this hard: illicit transactions are rare, and criminal behaviour changes over time.
+
+The Elliptic dataset~\citep{weber2019,ellipticKaggle} is the largest public labelled Bitcoin
+transaction dataset. Weber et al.~\citep{weber2019} showed that a Random Forest on the raw features
+is a strong baseline, often better than graph neural networks. They also reported that all models
+fail after a dark-market shutdown around time step~43. This project asks one question: \emph{how well
+can multilayer perceptrons detect illicit transactions from transaction features alone, compared
+with a conventional ensemble model, under a realistic temporal split?}
+
+\paragraph{Contributions.}
+\begin{itemize}
+  \item Two clearly defined MLP configurations (shallow vs.\ deep and regularised), each taking the
+        165 features as input and producing a sigmoid probability $P(\text{illicit})$, compared
+        with a Random Forest on one shared temporal split.
+  \item A documented hyper-parameter search (architecture $\rightarrow$ regularisation
+        $\rightarrow$ training settings) that selects models on the validation set only, with an
+        equal-effort grid for the RF so the comparison stays fair.
+  \item Evaluation centred on the illicit class (precision, recall, F1, PR-AUC), with five seeds
+        per model, an analysis of missed illicit transactions vs.\ false alarms, and per-time-step
+        results.
+  \item A diagnosis of the MLP--RF gap. A feature ablation and a per-group shift measurement show
+        that the drifting neighbour-aggregated features hurt the MLPs but not the RF. A
+        shift-robust quantile input transform then closes the PR-AUC gap entirely, and a
+        test-oracle threshold analysis attributes the remaining F1 gap to threshold transfer.
+        Three further hyper-parameter searches (local features, quantile inputs) separate the
+        effect of tuning from the effect of the input representation.
+  \item An analysis of the excluded unlabelled transactions and how representative the labelled
+        ones are.
+\end{itemize}
+
+\paragraph{Scope.} All models use the per-transaction \emph{feature vectors} only. The transaction
+graph (edge list) is not used. The 72 aggregated features summarise each transaction's one-hop
+neighbourhood, but no model learns the graph structure explicitly, as a graph convolutional
+network~\citep{kipf2017} would.
+
+% ================================================================== 2 related
+\section{Related Work}
+\label{sec:related}
+Weber et al.~\citep{weber2019} released the dataset and compared Logistic Regression, an MLP, a
+Random Forest and graph convolutional networks (GCN, Skip-GCN, EvolveGCN~\citep{pareja2020}). They
+trained on steps 1--34 and tested on steps 35--49. The RF using all features reached an illicit F1
+of about $0.79$ and beat every graph model. Using only the 94 local features lowered RF performance.
+They also observed that no model recovered after the dark-market shutdown at step~43.
+Grinsztajn et al.~\citep{grinsztajn2022} found more generally that tree ensembles still tend to
+beat neural networks on medium-sized tabular data, which fits our results.
+
+% ================================================================== 3 data
+\section{Dataset and Preprocessing}
+\label{sec:data}
+
+\subsection{The Elliptic dataset}
+The dataset contains 203,769 Bitcoin transactions (nodes) and 234,355 payment flows (edges),
+spread over 49 time steps about two weeks apart. Each time step is one connected component of the
+graph. Every transaction has 166 anonymised numeric features. The first is the time step, which we
+use \emph{only} to build the split and never as a model input. The next 93 are \emph{local}
+features of the transaction itself (inputs/outputs, fees, volume, \dots). The last 72 are
+\emph{aggregated} features: statistics of the one-hop neighbours' features. This gives
+$93 + 72 = 165$ model inputs. Labels are \texttt{1} = illicit (4,545 transactions, $2.2\%$),
+\texttt{2} = licit (42,019, $20.6\%$) and \texttt{unknown} (157,205, $77.1\%$). We map illicit to
+$y{=}1$ and licit to $y{=}0$.
+
+\subsection{Temporal split}
+A random split would leak future behaviour into training and inflate the scores. We therefore
+split by time (\cref{tab:split}), in the spirit of~\citep{weber2019}. Steps 30--34 form a
+validation set that is used for early stopping, model selection and threshold tuning. The test
+set (steps 35--49) is used once, for the final evaluation.
+
+\begin{table}[H]
+\centering
+\caption{Labelled transactions per split. ``Min.\ illicit / step'' is the smallest number of
+illicit transactions in any single time step of the split.}
+\label{tab:split}
+\input{tables/split.tex}
+\end{table}
+
+\paragraph{Are there enough illicit samples?} Validation contains 591 illicit transactions and
+test contains 1,083, enough for stable aggregate precision, recall and PR-AUC. Per time step the
+counts vary a lot (\cref{fig:eda-steps}). Test steps 45 and 46 contain only 5 and 2 illicit
+transactions. Per-step F1 values there rest on one or two transactions and must be read with
+care. The illicit share also drifts: $10.9\%$ in training, $16.8\%$ in validation and only
+$6.5\%$ in test. This prior shift alone lowers precision on the test set.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\figw]{eda_labels_per_timestep.png}
+\caption{Labelled transactions per time step (top) and the illicit share among labelled
+transactions (bottom). Dashed lines separate the train, validation and test periods.}
+\label{fig:eda-steps}
+\end{figure}
+
+\subsection{Preprocessing}
+\begin{enumerate}
+  \item \textbf{Merge} features and classes on \texttt{txId} (one-to-one).
+  \item \textbf{Remove unknown labels} from training and from all metrics (\cref{sec:unknown}).
+  \item \textbf{Standardise} each feature with a \texttt{StandardScaler} fitted on the labelled
+        \emph{training} transactions only, then applied to the other splits (no leakage).
+  \item \textbf{Class imbalance:} depending on the configuration, balanced class weights
+        $w_c = n / (2 n_c)$ ($w_1 \approx 4.59$, $w_0 \approx 0.56$ on the training set), a focal
+        loss, or no re-weighting (\cref{sec:loss}). The RF uses \texttt{class\_weight="balanced"}.
+\end{enumerate}
+
+\subsection{Effect of excluding the unknown labels}
+\label{sec:unknown}
+Dropping 77\% of the transactions is only harmless if the labelled ones represent the rest. We
+tested this in two ways. (i) For each of the 165 features we computed the standardised mean
+difference (SMD) between labelled and unknown transactions. 86 features have $|\mathrm{SMD}| > 0.1$
+and 54 have $|\mathrm{SMD}| > 0.2$ (\cref{fig:eda-unknown}, right). (ii) We trained a \emph{domain
+classifier} that predicts whether a transaction is labelled or unknown. It reaches a 3-fold ROC-AUC
+of $0.966 \pm 0.001$, so the two groups are easy to tell apart. The labelled share also varies over
+time (\cref{fig:eda-unknown}, left). The labelled subset is therefore \emph{not} a random sample of
+the network. Our metrics describe performance on transactions similar to those Elliptic could
+label, and cannot be assumed to hold for the whole transaction population. \Cref{sec:res-unknown}
+shows what the trained models predict on the unknown transactions.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[t]{0.56\linewidth}
+  \includegraphics[width=\linewidth]{eda_labelled_fraction.png}
+  \caption{Share of labelled transactions per time step.}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.42\linewidth}
+  \includegraphics[width=\linewidth]{eda_smd.png}
+  \caption{$|\mathrm{SMD}|$ between labelled and unknown.}
+\end{subfigure}
+\caption{Representativeness of the labelled subset.}
+\label{fig:eda-unknown}
+\end{figure}
+
+% ================================================================== 4 methods
+\section{Methods}
+\label{sec:methods}
+
+\subsection{Multilayer perceptrons}
+Both MLPs are fully connected feed-forward networks. They map the standardised feature vector
+$\mathbf{x} \in \mathbb{R}^{165}$ to a single probability through a sigmoid output unit:
+\begin{equation}
+  \mathbf{h}^{(0)} = \mathbf{x},\qquad
+  \mathbf{h}^{(l)} = \mathrm{Drop}_p\!\Big(\mathrm{ReLU}\big(\mathrm{BN}(W^{(l)}\mathbf{h}^{(l-1)} + \mathbf{b}^{(l)})\big)\Big),
+  \qquad
+  \hat{p} = \sigma\big(\mathbf{w}^{\top}\mathbf{h}^{(L)} + b\big),
+\end{equation}
+where $\sigma(z) = 1/(1+e^{-z})$ and $\hat p = P(y{=}1 \mid \mathbf{x})$. Batch normalisation
+(BN)~\citep{ioffe2015} and dropout~\citep{srivastava2014} are optional; when BN is used, the dense
+layer has no bias. A transaction is flagged as illicit when $\hat p \ge \tau$ (\cref{sec:threshold}).
+\Cref{tab:models} lists the two proposal architectures. MLP-A has one small hidden layer and no
+regularisation. MLP-B is deeper and wider, with BN, dropout and L2 weight decay. Comparing the two
+isolates the effect of depth together with regularisation.
+
+\begin{table}[H]
+\centering
+\caption{Model configurations. Top: the proposal models. Bottom: the tuned models selected by the
+search in \cref{sec:search}.}
+\label{tab:models}
+\small
+\begin{tabular}{l p{6.2cm} p{5.6cm}}
+\toprule
+Model & Architecture & Training / regularisation \\
+\midrule
+MLP-A & $165 \to 64 \to 1$ (ReLU, sigmoid) & weighted BCE, Adam lr $10^{-3}$, batch 256 \\
+MLP-B & $165 \to 256 \to 128 \to 64 \to 1$, each hidden: Dense$\to$BN$\to$ReLU$\to$Dropout(0.3) &
+        weighted BCE, L2 $10^{-4}$, Adam lr $10^{-3}$, batch 256 \\
+RF    & 100 trees, \texttt{max\_features=sqrt}, \texttt{min\_samples\_leaf=1} & Gini impurity, \texttt{class\_weight=balanced} \\
+\midrule
+MLP-A$^\ast$ & $165 \to 256 \to 1$ & plain BCE, Adam lr $3\!\times\!10^{-3}$, batch 1024 \\
+MLP-B$^\ast$ & $165 \to 256 \to 128 \to 1$, each hidden: Dense$\to$BN$\to$ReLU$\to$Dropout(0.4) &
+        focal loss ($\gamma{=}2$), no L2, Adam lr $10^{-3}$, batch 256 \\
+RF$^\ast$    & 300 trees, \texttt{max\_features=sqrt}, \texttt{min\_samples\_leaf=1} & Gini, \texttt{class\_weight=balanced} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Loss functions}
+\label{sec:loss}
+Three ways of handling the imbalance are compared:
+\begin{align}
+  \mathcal{L}_{\text{BCE}} &= -\tfrac{1}{N}\textstyle\sum_i \big[y_i\log\hat p_i + (1-y_i)\log(1-\hat p_i)\big], \\
+  \mathcal{L}_{\text{wBCE}} &= -\tfrac{1}{N}\textstyle\sum_i w_{y_i}\big[y_i\log\hat p_i + (1-y_i)\log(1-\hat p_i)\big],
+  \qquad w_c = \tfrac{n}{2n_c}, \\
+  \mathcal{L}_{\text{focal}} &= -\tfrac{1}{N}\textstyle\sum_i (1-p_{t,i})^{\gamma}\log p_{t,i},
+  \qquad p_{t,i} = \begin{cases}\hat p_i & y_i = 1\\ 1-\hat p_i & y_i = 0\end{cases},\quad \gamma = 2.
+\end{align}
+Weighted BCE makes errors on the rare class more costly. Focal loss~\citep{lin2017focal} instead
+down-weights easy, already well-classified examples and concentrates the gradient on hard ones.
+
+\subsection{Training}
+The MLPs are implemented in Keras~3~\citep{chollet2015keras} on the PyTorch
+backend~\citep{paszke2019} and trained with Adam~\citep{kingma2015} for at most 200 epochs.
+Training stops early when the validation PR-AUC has not improved for 20 epochs, and the
+best-epoch weights are restored. Weights use Keras' default Glorot-uniform initialisation.
+
+\subsection{Random Forest baseline}
+The conventional ML baseline is a Random Forest~\citep{breiman2001} (scikit-learn~\citep{pedregosa2011}):
+an ensemble of decision trees, each grown on a bootstrap sample and considering a random subset of
+features at every split. It is trained on exactly the same standardised features and split.
+Standardisation does not affect the trees but keeps the pipeline identical.
+
+\subsection{Decision threshold}
+\label{sec:threshold}
+Every model is evaluated at two decision rules: the default $\tau = 0.5$, and the
+\emph{validation-tuned} $\tau^\ast$ that maximises illicit F1 on the validation set (grid
+$0.05, 0.06, \dots, 0.95$). The test set never influences the threshold.
+
+\subsection{Hyper-parameter search}
+\label{sec:search}
+The proposal configurations are starting points. To keep the question ``does depth help?''
+answerable after tuning, two MLP \emph{families} were searched separately: \emph{shallow} (exactly
+one hidden layer, winner = MLP-A$^\ast$) and \emph{deep} (two or more hidden layers, winner =
+MLP-B$^\ast$). The search is greedy, in stages, and each stage starts from the previous winner:
+
+\begin{enumerate}
+  \setcounter{enumi}{-1}
+  \item \textbf{Proposal}: the original MLP-A / MLP-B (reference points).
+  \item \textbf{Architecture}: widths 32--512 (shallow) and six layouts with 2--4 layers (deep),
+        no regularisation.
+  \item \textbf{Regularisation}: dropout $\{0, 0.2, 0.4\}$ $\times$ L2 $\{0, 10^{-4}, 10^{-3}\}$
+        $\times$ BatchNorm $\{\text{off}, \text{on}\}$.
+  \item \textbf{Training}: learning rate $\{3\!\times\!10^{-4}, 10^{-3}, 3\!\times\!10^{-3}\}$
+        $\times$ batch $\{256, 1024\}$ $\times$ imbalance handling $\{$weighted BCE, BCE, focal$\}$.
+\end{enumerate}
+The RF received a grid of similar size: trees $\{100, 300\}$ $\times$ \texttt{max\_features}
+$\{\text{sqrt}, 0.3, 50\}$ $\times$ \texttt{min\_samples\_leaf} $\{1, 3\}$ $\times$
+\texttt{class\_weight} $\{\text{balanced}, \text{none}\}$. The selection criterion was the
+\emph{mean validation PR-AUC over two search seeds} (100, 101), which differ from the final
+evaluation seeds. In total 104 distinct configurations were evaluated in 208 training runs
+(about 3.9 CPU-hours).
+
+\subsection{Evaluation protocol}
+Each of the six final models (three proposal and three tuned) is trained with seeds 0--4. We report
+mean $\pm$ standard deviation over the seeds. Because only $6.5\%$ of test transactions are illicit,
+a classifier that always predicts ``licit'' would already reach $93.5\%$ accuracy. The primary
+metrics therefore focus on the illicit class: \textbf{precision} (how many flagged transactions are
+really illicit), \textbf{recall} (how many illicit transactions are caught), \textbf{F1} and the
+threshold-free \textbf{PR-AUC} (average precision), which is more informative than ROC-AUC under
+heavy imbalance~\citep{saito2015,davis2006}. ROC-AUC, macro-F1, accuracy and the raw error counts
+(FN = missed illicit, FP = false alarms) are secondary.
+
+% ================================================================== 5 results
+\section{Results}
+\label{sec:results}
+
+\subsection{Hyper-parameter search: what we tried}
+\label{sec:res-search}
+\Cref{fig:tuning-progress} summarises the whole search, and \cref{tab:tuning} lists the winner of
+every stage. Appendix~\ref{app:tuning} shows the detailed results of each stage.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\linewidth]{tuning_progress.png}
+\caption{Validation PR-AUC of every configuration tried (faint dots, mean over two search seeds)
+and the best configuration after each stage.}
+\label{fig:tuning-progress}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Best configuration after each search stage (mean $\pm$ std of validation PR-AUC over the
+two search seeds).}
+\label{tab:tuning}
+\small
+\input{tables/tuning_best.tex}
+\end{table}
+
+The search gave the following picture:
+\begin{itemize}
+  \item \textbf{Architecture.} Wider was better for the shallow family: 256 units beat 64. The best
+        deep layout was $256\text{-}128$. Going deeper (3--4 layers, up to 512 units) did not help
+        without regularisation (\cref{fig:tuning-stage1}).
+  \item \textbf{Regularisation.} For the deep family, BatchNorm with dropout 0.4 gave the largest
+        gain (0.877 $\to$ 0.892). L2 decay did not help. The shallow network was best with no
+        regularisation at all.
+  \item \textbf{Training settings.} The re-weighted BCE of the proposal was \emph{not} the best way
+        to handle the imbalance. Plain BCE (shallow) and focal loss (deep) were better, probably
+        because weighting by a factor of $\approx 8$ pushes the model towards many false positives.
+        A higher learning rate with larger batches helped the shallow network.
+  \item \textbf{RF.} The RF was already near its ceiling (0.990 $\to$ 0.991). Only the number of
+        trees changed, from 100 to 300.
+\end{itemize}
+
+Overall, tuning raised the best validation PR-AUC from 0.873 to 0.892 for the shallow family and
+from 0.876 to 0.906 for the deep family.
+
+\subsection{Main test results}
+\label{sec:res-main}
+\Cref{tab:main} gives the test-set results of all six models at both decision rules.
+\Cref{fig:pr,fig:cm} show precision--recall curves and confusion matrices for the tuned models.
+
+\begin{table}[H]
+\centering
+\caption{Test set (steps 35--49), mean $\pm$ std over 5 seeds. Upper block: threshold 0.5. Lower
+block: threshold tuned on validation. Bold = best mean in the block. FN = missed illicit
+transactions, FP = false alarms (out of 1,083 illicit and 15,587 licit test transactions).}
+\label{tab:main}
+\resizebox{\linewidth}{!}{\input{tables/main_results.tex}}
+\end{table}
+
+\paragraph{The Random Forest is clearly best.} RF$^\ast$ reaches a PR-AUC of
+$0.787 \pm 0.001$ and, at the validation-tuned threshold, an illicit F1 of $0.786 \pm 0.021$.
+This is very close to the $\approx 0.79$ that Weber et al.~\citep{weber2019} report for an RF on all
+features. The best MLP, MLP-B$^\ast$, reaches a PR-AUC of $0.522 \pm 0.026$ and an F1 of
+$0.561 \pm 0.029$. At $\tau = 0.5$ the RF is extremely precise (precision $0.985$, only 10 false
+alarms on average) but misses $\approx 38\%$ of the illicit transactions. The MLPs raise 30--100
+times more false alarms at the same threshold.
+
+\paragraph{Depth and regularisation help.} In both the proposal and the tuned pair, the deep MLP
+beats the shallow one on PR-AUC (0.518 vs.\ 0.335 and 0.522 vs.\ 0.371) and on F1. Tuning had a
+second, less visible effect. MLP-B$^\ast$ is far more \emph{stable} than MLP-B: its PR-AUC standard
+deviation drops from 0.093 to 0.026, and its FP standard deviation from 490 to 86.
+
+\paragraph{Tuning gains shrink on the test set.} Tuning improved validation PR-AUC by
+$+0.02$ to $+0.03$, but the test gains are smaller (\cref{fig:before-after}): about $+0.04$ for the
+shallow MLP, $+0.004$ for the deep MLP and $+0.004$ for the RF. As \cref{sec:res-time} shows, test
+performance is dominated by a distribution shift that no amount of validation tuning can foresee.
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[t]{0.47\linewidth}
+  \includegraphics[width=\linewidth]{pr_curves_tuned.png}
+  \caption{Precision--recall curves (seed 0); dots mark $\tau = 0.5$.}
+  \label{fig:pr}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.51\linewidth}
+  \includegraphics[width=\linewidth]{threshold_tradeoff_tuned.png}
+  \caption{Missed illicit vs.\ false alarms for thresholds $0.05$--$0.95$ (seed 0).}
+  \label{fig:tradeoff}
+\end{subfigure}
+\caption{Threshold-free view of the tuned models on the test set.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\figw]{cm_valtuned_tuned.png}
+\caption{Confusion matrices of the tuned models on the test set at the validation-tuned threshold
+(seed 0). Row-normalised percentages in brackets.}
+\label{fig:cm}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth]{before_after_tuning.png}
+\caption{Proposal vs.\ tuned configuration on the test set (mean $\pm$ std over 5 seeds).}
+\label{fig:before-after}
+\end{figure}
+
+\subsection{Missed illicit vs.\ false alarms}
+\label{sec:res-tradeoff}
+In AML practice the two error types have different costs. A missed illicit transaction (FN) lets
+laundered money through. A false alarm (FP) costs analyst time and may freeze a legitimate
+customer's funds. \Cref{fig:tradeoff} plots both error counts as the threshold varies. The RF curve
+lies below and to the left of both MLP curves almost everywhere: at \emph{any} number of tolerated
+false alarms it misses fewer illicit transactions. Moving the RF threshold from 0.5 to its tuned
+value ($\approx 0.34$) trades $\approx 115$ extra false alarms for $\approx 115$ fewer missed illicit
+transactions (\cref{tab:main}), raising recall from $0.62$ to $0.72$. For the MLPs the price of
+recall is much higher. Even at low thresholds they never reach the RF's recall without several
+hundred false alarms. A deployment would set $\tau$ from the actual cost ratio between FN and FP.
+The F1-optimal threshold used here assumes equal costs.
+
+\subsection{Learning behaviour}
+\Cref{fig:learning} shows the learning curves of the tuned MLPs. Training loss keeps falling, but
+validation PR-AUC peaks after roughly 20--80 epochs (\cref{tab:modelinfo}). Early stopping with
+weight restoration is therefore essential. The deep network's validation curve is flatter and less
+noisy, which matches its lower variance across seeds.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth]{learning_curves_tuned.png}
+\caption{Learning curves of MLP-A$^\ast$ and MLP-B$^\ast$ (seed 0). The dotted line marks the
+epoch with the best validation PR-AUC, whose weights are restored.}
+\label{fig:learning}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Model size and training cost (mean over 5 seeds; CPU, one thread per run). $^\dagger$For the
+RF: total number of tree nodes.}
+\label{tab:modelinfo}
+\small
+\input{tables/model_info.tex}
+\end{table}
+
+\subsection{Performance over time and the step-43 question}
+\label{sec:res-time}
+\Cref{fig:per-step} shows the illicit F1 of the tuned models for every test time step. We did not
+assume a drop after step~43. We split the test period at step~43 and measured each part
+(\cref{tab:prepost}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\figw]{per_timestep_valtuned_tuned.png}
+\caption{Illicit F1 per test time step (validation-tuned threshold, mean $\pm$ std over 5 seeds).
+Bottom: number of illicit transactions per step. Steps 45 and 46 contain only 5 and 2 illicit
+transactions.}
+\label{fig:per-step}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Test performance before (steps 35--42, \nIllicitPre\ illicit) and after (steps 43--49,
+\nIllicitPost\ illicit) step 43. Validation-tuned threshold, mean $\pm$ std over 5 seeds.}
+\label{tab:prepost}
+\resizebox{\linewidth}{!}{\input{tables/pre_post_43.tex}}
+\end{table}
+
+The data confirm the drop. In steps 35--42 the RF$^\ast$ reaches a PR-AUC of 0.912 and an F1 of
+0.889, and the MLPs reach 0.49--0.63 and 0.58--0.64. From step~43 onwards \emph{every} model
+collapses: PR-AUC falls to 0.04--0.05 and recall to about 2\%. A random ranking would already score
+\baseRatePost\ (the illicit share after step 43, compared with \baseRatePre\ before it). The models
+are therefore barely better than chance and detect almost none of the illicit transactions. This holds for all six models, all seeds and both thresholds. A model
+choice cannot fix it; it is a change in the data. It is consistent with the dark-market shutdown
+reported by Weber et al.~\citep{weber2019}: the illicit transactions that appear after step 43
+follow patterns that were not present in steps 1--29. Two consequences follow:
+\begin{itemize}
+  \item The aggregate test numbers in \cref{tab:main} mix two very different regimes. Before the
+        shift the RF--MLP gap is large and the RF is excellent. After the shift all models are
+        equally poor.
+  \item The large validation-to-test gap (\cref{tab:valtest}) is mostly caused by this shift, not by
+        overfitting to the validation set.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{PR-AUC on validation vs.\ test (threshold-free, mean $\pm$ std over 5 seeds).}
+\label{tab:valtest}
+\small
+\input{tables/val_vs_test.tex}
+\end{table}
+
+\subsection{Feature ablation: local vs.\ all features}
+\label{sec:res-ablation}
+To measure how much the 72 neighbour-aggregated features contribute, the three tuned models were
+retrained on the 93 local features only (LF). Configurations, split, seeds and threshold rule were
+unchanged. These runs are compared with the 165-feature runs (AF) in \cref{tab:ablation} and
+\cref{fig:ablation}.
+
+\begin{table}[H]
+\centering
+\caption{Local features only (LF, 93) vs.\ all features (AF, 165) on the test set; validation-tuned
+threshold, mean $\pm$ std over 5 seeds.}
+\label{tab:ablation}
+\resizebox{\linewidth}{!}{\input{tables/feature_ablation.tex}}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\figw]{feature_ablation.png}
+\caption{Feature ablation. Filled dots: all 165 features. Hollow dots: 93 local features only.}
+\label{fig:ablation}
+\end{figure}
+
+The result is unexpected and depends strongly on the model family:
+\begin{itemize}
+  \item \textbf{The RF barely changes.} Removing the aggregated features costs it only $0.007$
+        PR-AUC and $0.010$ F1. The aggregated features add a little information, in line with
+        Weber et al.~\citep{weber2019}, but the RF does not depend on them.
+  \item \textbf{Both MLPs become clearly \emph{better} without them.} With only the local features,
+        test PR-AUC rises from $0.371$ to $0.607$ (MLP-A$^\ast$) and from $0.522$ to $0.638$
+        (MLP-B$^\ast$). In steps 35--42 both MLPs reach a PR-AUC of about $0.81$ instead of
+        $0.49$--$0.63$. These LF runs reuse the hyper-parameters selected for 165 inputs; re-tuning
+        is examined in \cref{sec:res-robust}.
+\end{itemize}
+
+\Cref{tab:shift} offers an explanation. Because the features are standardised on the training
+period, every training mean is 0 and every training standard deviation is 1. The aggregated
+features drift about three times further from their training distribution than the local
+features (mean shift $0.57$ vs.\ $0.20$ training standard deviations in the test period). They are
+also already more shifted on validation. An MLP computes a weighted \emph{sum} of all inputs, so a
+shift in many correlated aggregated inputs moves its output directly, and it extrapolates poorly
+outside the training range. A tree only compares each feature with a few thresholds, so values
+beyond the last split point are treated like the most extreme training values, which makes the RF
+much more robust to this kind of covariate shift. The aggregated features are therefore not simply
+``less useful''. For the MLPs they are a source of \emph{non-stationarity} that outweighs the extra
+information. Removing them also improves validation PR-AUC (\cref{tab:ablation}), so the effect
+would have been visible without using the test set.
+
+\begin{table}[H]
+\centering
+\caption{Covariate shift of the two feature groups relative to the training period (steps 1--29):
+mean and maximum of $|\bar x_j|$ over the features $j$ of each group, in units of the training
+standard deviation.}
+\label{tab:shift}
+\small
+\input{tables/feature_shift.tex}
+\end{table}
+
+After step 43 the picture does not change. LF and AF models are all close to the PR-AUC of a random
+ranking (illicit share \baseRatePost). Neither feature set helps against the post-shift behaviour.
+
+\subsection{Closing the gap: shift-robust inputs vs.\ re-tuning}
+\label{sec:res-robust}
+Removing features is a blunt tool, because it also throws away the information the RF still uses.
+If the problem is that drifting inputs move an MLP outside its training range, a better fix is to
+change the input representation. We replace the z-score by a \emph{quantile transform}. Each feature
+is mapped through its empirical CDF on the labelled training transactions and then through the
+inverse standard normal CDF:
+\begin{equation}
+  \tilde x_j = \Phi^{-1}\!\big(\hat F_j^{\text{train}}(x_j)\big), \qquad
+  \tilde x_j \in [-5.2,\, 5.2].
+\end{equation}
+The transform is monotone, so it changes nothing for a tree ensemble. For an MLP it removes heavy
+tails and, crucially, \emph{clips} every value outside the training range to the extreme training
+quantile. A drifting feature can therefore no longer push the network far outside the input
+region it was trained on. Like the scaler, the transform is fitted on training data only.
+
+To separate the effect of the representation from the effect of tuning, we also re-ran the full
+search of \cref{sec:search}, with identical stages and the same validation-only criterion, twice
+more: on the 93 local features (z-score) and on all 165 features with the quantile transform.
+\Cref{tab:variant-configs} in the appendix lists the selected configurations. Altogether, the
+project trained 729 models: 624 search runs over the three searches and 105 final five-seed runs.
+\Cref{tab:robust,fig:robust} compare all variants with the same five seeds and the same
+threshold rule.
+
+\begin{table}[H]
+\centering
+\caption{Robustness variants on the test set (mean $\pm$ std over 5 seeds). ``Features, scaling''
+gives the number of input features and the input transform. ``re-tuned'' = hyper-parameters
+searched again for that input. Bold = best test PR-AUC per model. $^\ddagger$\emph{Diagnostic
+only:} the best F1 reachable with a threshold chosen on the test set itself. It is never used for
+any decision; it separates ranking quality from threshold transfer.}
+\label{tab:robust}
+\resizebox{\linewidth}{!}{\input{tables/robustness.tex}}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\figw]{robustness.png}
+\caption{All robustness variants (mean $\pm$ std over 5 seeds). Filled dots: main z-score
+configuration. Colour = model.}
+\label{fig:robust}
+\end{figure}
+
+Four results stand out.
+\begin{enumerate}
+  \item \textbf{Quantile inputs close the PR-AUC gap.} Without any re-tuning, the quantile transform
+        lifts MLP-A$^\ast$ from $0.371$ to $0.768$ and MLP-B$^\ast$ from $0.522$ to $0.784$. After
+        re-tuning, MLP-B$^\ast$ reaches $0.787 \pm 0.007$, the same as the RF ($0.787 \pm 0.001$).
+        In steps 35--42 the MLPs reach $0.90$ against the RF's $0.91$. The seed-to-seed spread also
+        collapses (std $0.004$--$0.007$ instead of up to $0.086$). As expected for a monotone
+        transform, the RF is unchanged.
+  \item \textbf{The remaining F1 gap is a threshold problem.} At the validation-tuned threshold the
+        best MLP still trails in F1 ($0.696$ vs.\ $0.786$), mostly because of lower precision. With
+        a threshold chosen on the test set (diagnostic only), the quantile MLPs reach an F1 of
+        $0.80$, against $0.81$ for the RF. Their ranking of transactions is therefore almost as
+        good as the RF's. What does not transfer is the decision threshold. For MLP-A$^\ast$ the
+        validation-optimal threshold is $0.32$ on average while the test-optimal one is $0.80$.
+        For the RF the two are close ($0.34$ vs.\ $0.43$). The illicit share falls from $16.8\%$ in
+        validation to $6.5\%$ in test, and the MLPs' probability scale reacts more strongly to
+        this prior shift than the RF's vote fractions.
+  \item \textbf{Re-tuning cannot fix the representation.} Re-tuning on the local z-scored features
+        made the MLPs \emph{worse} on test ($0.607 \to 0.437$ and $0.638 \to 0.490$), although the
+        selected configurations looked slightly better during the search. The validation period
+        lies before most of the drift, so it cannot reward robustness to it. The selected
+        configurations (e.g.\ a deep model without BatchNorm or dropout and with a three times
+        smaller learning rate) fit the validation period more closely and extrapolate worse. With quantile inputs, by contrast, re-tuning adds a small
+        but consistent gain in F1 ($0.656 \to 0.696$).
+  \item \textbf{Depth no longer matters.} With quantile inputs, shallow and deep MLPs perform the
+        same (PR-AUC $0.781$ vs.\ $0.787$). Interestingly, the best deep configuration found by
+        the quantile search is exactly the proposal MLP-B ($256\text{-}128\text{-}64$, BN, dropout
+        0.3, L2 $10^{-4}$, weighted BCE). The original architecture was sound; its input
+        representation was the problem. The advantage of depth seen with z-scored inputs was
+        largely a matter of robustness (BatchNorm and dropout dampen extreme inputs), not of
+        capacity.
+\end{enumerate}
+
+\Cref{fig:per-step-robust} repeats the per-time-step analysis for the final robust MLPs. Up to step
+42 they follow the RF closely. From step 43 on, all models fail together. The quantile transform
+protects against drifting \emph{feature values}, but not against new \emph{behaviour}, i.e.\
+illicit patterns that never occurred in training.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\figw]{per_timestep_robust.png}
+\caption{Illicit F1 per test time step: MLP-A$^\ast$ and MLP-B$^\ast$ with quantile inputs and
+re-tuned hyper-parameters vs.\ the main RF$^\ast$ (validation-tuned threshold, mean $\pm$ std over
+5 seeds).}
+\label{fig:per-step-robust}
+\end{figure}
+
+\subsection{Predictions on the unlabelled transactions}
+\label{sec:res-unknown}
+The unknown transactions are never used for training or metrics. Their predictions still show how
+the models extrapolate (\cref{fig:unknown}). The tuned MLPs flag roughly 6--15\% of unknown
+transactions as illicit, which is close to the illicit share among labelled transactions. The RF
+flags only about 4--6\%. This is consistent with its high precision: it flags a transaction only
+when it looks very much like the training examples. Because the unknown transactions differ
+systematically from the labelled ones (\cref{sec:unknown}), these rates cannot be checked. They
+mainly show that the models disagree strongly exactly where no labels exist.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\figw]{unknown_predictions_tuned.png}
+\caption{Share of unlabelled transactions predicted illicit ($\tau = 0.5$, seed 0), compared with
+the observed illicit share among labelled transactions.}
+\label{fig:unknown}
+\end{figure}
+
+% ================================================================== 6 discussion
+\section{Discussion}
+\label{sec:discussion}
+
+\paragraph{Why does the Random Forest beat the MLPs?} The features are heterogeneous, anonymised
+tabular statistics with skewed distributions and many near-constant columns. Tree ensembles split
+on thresholds, so they are invariant to monotone transformations and robust to outliers, and they
+can use a few highly informative features without learning a smooth function of all of them. This
+matches the general finding of~\citep{grinsztajn2022} and the original Elliptic
+study~\citep{weber2019}. Our experiments show that on this dataset the decisive factor is one
+specific property: robustness to covariate shift. Hyper-parameter tuning alone did not close the
+gap (104 configurations; re-tuning on local features even hurt). The gap shrank when the drifting
+aggregated features were removed, and it disappeared in PR-AUC once a quantile transform bounded
+the inputs. A tree is robust to drift ``for free'', because values beyond its last split point are
+treated like the most extreme training values. An MLP has to be given this property through its
+input representation. The original claim ``RF beats MLP'' should therefore be refined. With naive
+z-scored inputs it clearly does. With shift-robust inputs an MLP ranks transactions as well as the
+RF, and only its decision threshold transfers worse.
+
+\paragraph{What helps an MLP here?} Capacity (wider, two layers) together with strong
+regularisation (BatchNorm, dropout 0.4) helps. So does a loss that does not overweight the minority
+class. Class-weighted BCE, the textbook choice for imbalance, was consistently worse than plain BCE
+or focal loss. Our reading is that up-weighting illicit samples about 8 times relative to licit ones
+shifts the decision boundary and causes many false positives, while the ranking quality (PR-AUC)
+does not improve. Focal loss keeps the probabilities better calibrated and focuses on the hard
+examples, and it gave the most stable deep model.
+
+\paragraph{Failure cases.}
+\begin{itemize}
+  \item \textbf{Distribution shift (step $\ge$ 43).} This is the dominant failure, and it is shared
+        by all models. Static models trained once on old data cannot detect new criminal
+        behaviour.
+  \item \textbf{Low-count time steps.} Steps 45--46 have 2--5 illicit transactions, so their F1
+        swings between 0 and 0.4 with a single detection.
+  \item \textbf{MLP false alarms.} At $\tau = 0.5$ the proposal MLPs raise 1,000+ false alarms
+        with a large spread over seeds. In a real AML setting this would overwhelm analysts.
+\end{itemize}
+
+\subsection{Limitations}
+\begin{itemize}
+  \item \textbf{Unlabelled data.} 77\% of the transactions are excluded, and they differ clearly from
+        the labelled ones (domain AUC 0.966). The results describe the labelled population only.
+  \item \textbf{No graph learning.} The edge list is not used. Graph models (GCN, EvolveGCN) could
+        exploit multi-hop structure that the one-hop aggregated features only summarise.
+  \item \textbf{Greedy search.} The stage-wise search does not explore every interaction between
+        hyper-parameters, and it uses only two seeds per configuration.
+  \item \textbf{Small, early validation window.} Validation (steps 30--34) lies before the shift.
+        Model selection therefore cannot reward robustness to it.
+  \item \textbf{Static training.} Each model is trained once. In practice it would be retrained as
+        new labels arrive.
+  \item \textbf{One robust transform.} Only one shift-robust input transform (quantile) was tested.
+        Other options, such as per-period normalisation or clipping z-scores, might behave
+        differently.
+  \item \textbf{Oracle threshold.} The test-optimal F1 in \cref{tab:robust} is a diagnostic upper
+        bound and not achievable in deployment.
+\end{itemize}
+
+\subsection{Future work}
+Natural next steps are periodic or online retraining on recent time steps, graph neural networks
+over the transaction graph~\citep{kipf2017,pareja2020}, threshold or probability recalibration
+under label-prior shift (e.g.\ re-estimating the illicit share on recent data), gradient-boosted trees as a stronger
+conventional baseline, and semi-supervised methods that use the unlabelled 77\%.
+
+% ================================================================== 7 conclusion
+\section{Conclusion}
+\label{sec:conclusion}
+We compared a shallow and a deep MLP with a Random Forest for illicit Bitcoin transaction
+detection on the Elliptic dataset, using a strict temporal split and illicit-class metrics. With
+standard z-scored inputs the Random Forest is far ahead (test PR-AUC 0.787 vs.\ 0.522 for the best,
+deeper MLP), and tuning does not change this. Follow-up experiments trace the gap to covariate
+shift. The neighbour-aggregated features drift strongly over time, and MLPs, unlike trees,
+extrapolate poorly on drifted inputs. A quantile input transform fitted on training data removes
+the gap in PR-AUC (re-tuned MLP-B 0.787, equal to the RF). What remains is a weaker transfer of
+the decision threshold from validation to test. Re-tuning hyper-parameters on z-scored inputs does
+not help, so the fix lies in the input representation, not in the hyper-parameters. Finally, every
+model fails after time step 43. Robustness to feature drift can be engineered; robustness to new
+criminal behaviour requires new labels and retraining.
+
+% ================================================================== reproducibility
+\section*{Reproducibility}
+All code, data-download instructions and generated results are in the project folder. The pipeline
+is \texttt{01\_eda.py} $\to$ \texttt{02\_tune\_mlp.py} $\to$ \texttt{03\_train\_evaluate.py} $\to$
+\texttt{04\_feature\_ablation.py} $\to$ \texttt{02\_tune\_mlp.py --features local} and
+\texttt{--scaler quantile} $\to$ \texttt{06\_robustness.py} $\to$
+\texttt{05\_build\_report\_assets.py}. The last script generates every table in this report from
+the result files. Libraries: Python 3.13, Keras 3.15
+(PyTorch 2.11 backend), scikit-learn 1.8, NumPy 2.3, pandas 2.3, Matplotlib 3.10. Seeds: 100--101
+for the search and 0--4 for the final evaluation. Dataset: Elliptic Data Set~\citep{ellipticKaggle}.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+% ================================================================== appendix
+\appendix
+\section{Hyper-parameter search details}
+\label{app:tuning}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\figw]{tuning_stage1.png}
+\caption{Stage 1: depth and width (no regularisation). Dot = mean validation PR-AUC, line = range
+over the two search seeds.}
+\label{fig:tuning-stage1}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\figw]{tuning_stage2.png}
+\caption{Stage 2: dropout $\times$ L2 $\times$ BatchNorm (mean validation PR-AUC; box = best).}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\figw]{tuning_stage3.png}
+\caption{Stage 3: learning rate $\times$ batch size $\times$ imbalance handling.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\linewidth]{tuning_rf_grid.png}
+\caption{Random Forest grid (same validation criterion).}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Configurations selected by the three searches (same stages and criterion; best mean
+validation PR-AUC over the two search seeds). The RF search selected the same configuration in all
+three cases (300 trees, \texttt{max\_features=sqrt}, balanced).}
+\label{tab:variant-configs}
+\small
+\input{tables/variant_configs.tex}
+\end{table}
+
+\section{Proposal models}
+\label{app:proposal}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[t]{0.48\linewidth}
+  \includegraphics[width=\linewidth]{pr_curves_proposal.png}
+  \caption{Precision--recall curves (seed 0).}
+\end{subfigure}\hfill
+\begin{subfigure}[t]{0.5\linewidth}
+  \includegraphics[width=\linewidth]{per_timestep_valtuned_proposal.png}
+  \caption{Illicit F1 per test time step.}
+\end{subfigure}
+\caption{Proposal models MLP-A, MLP-B and RF on the test set.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\figw]{cm_valtuned_proposal.png}
+\caption{Confusion matrices of the proposal models (validation-tuned threshold, seed 0).}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\linewidth]{learning_curves_proposal.png}
+\caption{Learning curves of the proposal MLPs (seed 0).}
+\end{figure}
+
+\end{document}

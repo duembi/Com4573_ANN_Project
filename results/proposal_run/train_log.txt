@@ -1,0 +1,29 @@
+train (26381, 165)  val (3513, 165)  test (16670, 165)  unknown (157205, 165)
+class weights: {0: np.float64(0.5610591237771161), 1: np.float64(4.594392197840474)}
+MLP-A        seed 0: test@0.5 F1=0.458 P=0.426 R=0.495 PR-AUC=0.323 | tuned thr=0.75 | 102.4s, epochs=86
+MLP-A        seed 1: test@0.5 F1=0.457 P=0.381 R=0.572 PR-AUC=0.292 | tuned thr=0.86 | 94.4s, epochs=83
+MLP-A        seed 2: test@0.5 F1=0.475 P=0.437 R=0.520 PR-AUC=0.332 | tuned thr=0.69 | 108.9s, epochs=82
+MLP-A        seed 3: test@0.5 F1=0.398 P=0.285 R=0.657 PR-AUC=0.341 | tuned thr=0.87 | 58.7s, epochs=40
+MLP-A        seed 4: test@0.5 F1=0.523 P=0.470 R=0.590 PR-AUC=0.407 | tuned thr=0.80 | 134.5s, epochs=83
+MLP-B        seed 0: test@0.5 F1=0.532 P=0.467 R=0.618 PR-AUC=0.570 | tuned thr=0.85 | 301.1s, epochs=60
+MLP-B        seed 1: test@0.5 F1=0.498 P=0.402 R=0.656 PR-AUC=0.475 | tuned thr=0.78 | 98.1s, epochs=49
+MLP-B        seed 2: test@0.5 F1=0.422 P=0.304 R=0.692 PR-AUC=0.434 | tuned thr=0.90 | 88.7s, epochs=44
+MLP-B        seed 3: test@0.5 F1=0.508 P=0.409 R=0.669 PR-AUC=0.591 | tuned thr=0.82 | 142.1s, epochs=46
+MLP-B        seed 4: test@0.5 F1=0.497 P=0.396 R=0.666 PR-AUC=0.533 | tuned thr=0.90 | 131.6s, epochs=56
+RandomForest seed 0: test@0.5 F1=0.753 P=0.989 R=0.608 PR-AUC=0.785 | tuned thr=0.28 | 1.6s, epochs=None
+RandomForest seed 1: test@0.5 F1=0.810 P=0.978 R=0.691 PR-AUC=0.785 | tuned thr=0.31 | 1.5s, epochs=None
+RandomForest seed 2: test@0.5 F1=0.745 P=0.985 R=0.599 PR-AUC=0.781 | tuned thr=0.35 | 1.5s, epochs=None
+RandomForest seed 3: test@0.5 F1=0.756 P=0.968 R=0.620 PR-AUC=0.781 | tuned thr=0.37 | 1.6s, epochs=None
+RandomForest seed 4: test@0.5 F1=0.736 P=0.982 R=0.589 PR-AUC=0.782 | tuned thr=0.32 | 1.7s, epochs=None
+
+=== TEST SET, mean ± std over seeds [0, 1, 2, 3, 4] ===
+threshold_rule        model illicit_precision illicit_recall    illicit_f1        pr_auc       roc_auc      macro_f1      accuracy               fn                 fp
+           0.5        MLP-A     0.400 ± 0.072  0.567 ± 0.063 0.462 ± 0.045 0.339 ± 0.043 0.865 ± 0.006 0.707 ± 0.029 0.912 ± 0.024 469.200 ± 68.474  992.000 ± 458.663
+     val-tuned        MLP-A     0.466 ± 0.048  0.477 ± 0.055 0.470 ± 0.043 0.339 ± 0.043 0.865 ± 0.006 0.717 ± 0.023 0.930 ± 0.006 566.000 ± 59.975  596.800 ± 104.430
+           0.5        MLP-B     0.395 ± 0.059  0.660 ± 0.027 0.491 ± 0.041 0.521 ± 0.066 0.893 ± 0.008 0.721 ± 0.026 0.910 ± 0.019 368.400 ± 29.211 1137.000 ± 350.298
+     val-tuned        MLP-B     0.588 ± 0.052  0.566 ± 0.020 0.576 ± 0.026 0.521 ± 0.066 0.893 ± 0.008 0.773 ± 0.014 0.946 ± 0.005 469.600 ± 22.177   436.600 ± 93.831
+           0.5 RandomForest     0.980 ± 0.008  0.621 ± 0.040 0.760 ± 0.029 0.783 ± 0.002 0.926 ± 0.002 0.873 ± 0.015 0.975 ± 0.002 410.000 ± 43.738     13.600 ± 5.941
+     val-tuned RandomForest     0.822 ± 0.055  0.722 ± 0.005 0.768 ± 0.022 0.783 ± 0.002 0.926 ± 0.002 0.876 ± 0.012 0.972 ± 0.004  301.200 ± 5.215   172.600 ± 67.663
+
+Tables -> .\results\tables
+Figures -> .\results\figures
